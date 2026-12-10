@@ -1,78 +1,78 @@
-standardize_data <- function(sample_meta, res_list, pval_col = "adj.P.Val", logfc_col = "logFC", sample_col = "sample_id_unique",
-                             protein_col = "protein", gene_col = "gene", site_col = "protein_site", glycan_col = "GlycanList") {
+# standardize_data <- function(sample_meta, res_list, pval_col = "adj.P.Val", logfc_col = "logFC", sample_col = "sample_id_unique",
+#                              protein_col = "protein", gene_col = "gene", site_col = "protein_site", glycan_col = "GlycanList") {
+#
+#   res_list <- lapply(res_list, function(df) {
+#     df <- df %>%
+#       dplyr::rename(adj.P.Val = dplyr::all_of(pval_col),
+#                     logFC = dplyr::all_of(logfc_col),
+#                     protein = dplyr::all_of(protein_col),
+#                     gene = dplyr::all_of(gene_col),
+#                     protein_site = dplyr::all_of(site_col),
+#                     GlycanList = dplyr::all_of(glycan_col)) %>%
+#       tibble::rowid_to_column(var = "glycoform_id") %>%
+#       dplyr::mutate(glycoform_id = glue::glue("glycoform_{glycoform_id}")) %>%
+#       tibble::column_to_rownames(var = "glycoform_id")
+#
+#     return(df)
+#   })
+#
+#   sample_meta <- sample_meta %>%
+#     dplyr::rename(sample = dplyr::all_of(sample_col))
+#
+#   return(list(sample_meta = sample_meta,
+#               res_list = res_list))
+# }
 
-  res_list <- lapply(res_list, function(df) {
-    df <- df %>%
-      dplyr::rename(adj.P.Val = dplyr::all_of(pval_col),
-                    logFC = dplyr::all_of(logfc_col),
-                    protein = dplyr::all_of(protein_col),
-                    gene = dplyr::all_of(gene_col),
-                    protein_site = dplyr::all_of(site_col),
-                    GlycanList = dplyr::all_of(glycan_col)) %>%
-      tibble::rowid_to_column(var = "glycoform_id") %>%
-      dplyr::mutate(glycoform_id = glue::glue("glycoform_{glycoform_id}")) %>%
-      tibble::column_to_rownames(var = "glycoform_id")
+# prepare_site_summaries <- function(res_list) {
+#   site_summaries <- lapply(names(res_list), function(comp) {
+#     temp_df <- res_list[[comp]] %>%
+#       dplyr::select(adj.P.Val, logFC, protein, gene, protein_site)
+#
+#     site_summary <- temp_df %>%
+#       dplyr::mutate(is_sig = adj.P.Val <= 0.2 & abs(logFC) > 1) %>%
+#       dplyr::group_by(protein, gene, protein_site) %>%
+#       dplyr::summarise(n_glycoforms = dplyr::n(),
+#                        n_sig_glycoforms = sum(is_sig, na.rm = TRUE),
+#                        pct_sig_glycoforms = (n_sig_glycoforms/n_glycoforms)*100,
+#                        is_hit = any(is_sig, na.rm = TRUE),
+#                        mean_logFC = ifelse(is_hit, mean(logFC[is_sig], na.rm = TRUE), 0),
+#                        .groups = "drop") %>%
+#       dplyr::mutate(direction = dplyr::case_when(is_hit & mean_logFC > 0 ~ "up",
+#                                                  is_hit & mean_logFC < 0 ~ "down",
+#                                                  TRUE ~ "ns")) %>%
+#       dplyr::mutate(direction = forcats::fct(direction, levels = c("up", "down", "ns"))) %>%
+#       dplyr::group_by(protein) %>%
+#       dplyr::mutate(n_sites = dplyr::n(),
+#                     n_hit_sites = sum(is_hit),
+#                     pct_hit_sites = (n_hit_sites/n_sites)*100) %>%
+#       dplyr::ungroup() %>%
+#       dplyr::arrange(dplyr::desc(is_hit), protein) %>%
+#       as.data.frame()
+#
+#     return(site_summary)
+#   })
+#   names(site_summaries) <- names(res_list)
+#
+#   return(site_summaries)
+# }
 
-    return(df)
-  })
+#
+# prepare_sig_genes_list <- function(res_list) {
+#   sig_genes_list <- lapply(names(res_list), function(comp) {
+#     temp_df <- res_list[[comp]]
+#
+#     temp_df <- temp_df %>%
+#       dplyr::filter(adj.P.Val <= 0.2 & abs(logFC) >= 1) %>%
+#       tibble::rownames_to_column(var = "glycoform_id")
+#
+#     return(temp_df)
+#   })
+#   names(sig_genes_list) <- names(res_list)
+#
+#   return(sig_genes_list)
+# }
 
-  sample_meta <- sample_meta %>%
-    dplyr::rename(sample = dplyr::all_of(sample_col))
-
-  return(list(sample_meta = sample_meta,
-              res_list = res_list))
-}
-
-prepare_site_summaries <- function(res_list) {
-  site_summaries <- lapply(names(res_list), function(comp) {
-    temp_df <- res_list[[comp]] %>%
-      dplyr::select(adj.P.Val, logFC, protein, gene, protein_site)
-
-    site_summary <- temp_df %>%
-      dplyr::mutate(is_sig = adj.P.Val <= 0.2 & abs(logFC) > 1) %>%
-      dplyr::group_by(protein, gene, protein_site) %>%
-      dplyr::summarise(n_glycoforms = dplyr::n(),
-                       n_sig_glycoforms = sum(is_sig, na.rm = TRUE),
-                       pct_sig_glycoforms = (n_sig_glycoforms/n_glycoforms)*100,
-                       is_hit = any(is_sig, na.rm = TRUE),
-                       mean_logFC = ifelse(is_hit, mean(logFC[is_sig], na.rm = TRUE), 0),
-                       .groups = "drop") %>%
-      dplyr::mutate(direction = dplyr::case_when(is_hit & mean_logFC > 0 ~ "up",
-                                                 is_hit & mean_logFC < 0 ~ "down",
-                                                 TRUE ~ "ns")) %>%
-      dplyr::mutate(direction = forcats::fct(direction, levels = c("up", "down", "ns"))) %>%
-      dplyr::group_by(protein) %>%
-      dplyr::mutate(n_sites = dplyr::n(),
-                    n_hit_sites = sum(is_hit),
-                    pct_hit_sites = (n_hit_sites/n_sites)*100) %>%
-      dplyr::ungroup() %>%
-      dplyr::arrange(dplyr::desc(is_hit), protein) %>%
-      as.data.frame()
-
-    return(site_summary)
-  })
-  names(site_summaries) <- names(res_list)
-
-  return(site_summaries)
-}
-
-
-prepare_sig_genes_list <- function(res_list) {
-  sig_genes_list <- lapply(names(res_list), function(comp) {
-    temp_df <- res_list[[comp]]
-
-    temp_df <- temp_df %>%
-      dplyr::filter(adj.P.Val <= 0.2 & abs(logFC) >= 1) %>%
-      tibble::rownames_to_column(var = "glycoform_id")
-
-    return(temp_df)
-  })
-  names(sig_genes_list) <- names(res_list)
-
-  return(sig_genes_list)
-}
-
-
+#
 map_ensembl_to_uniprot <- function(ids, poll_interval = 3, timeout = 600) {
 
   ids <- unique(trimws(as.character(ids)))

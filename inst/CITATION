@@ -9,7 +9,8 @@ c(
     bibentry(bibtype="manual",
         title = "sPTMtracks",
         author = personList(
-            as.person("tjgu")
+                    person("Tongjun", "Gu", email = "email1@example.com", role = c("aut", "cre")),
+                    person("Shriramprasad", "Venkatesan", email = "email2@example.com", role = "aut")
         ),
         year = format(Sys.Date(), "%Y"),
         url = "http://www.bioconductor.org/packages/sptmtracks",
@@ -19,7 +20,8 @@ c(
     bibentry(bibtype="article",
         title = "sPTMtracks",
         author = personList(
-            as.person("tjgu")
+                    person("Tongjun", "Gu", email = "email1@example.com", role = c("aut", "cre")),
+                    person("Shriramprasad", "Venkatesan", email = "email2@example.com", role = "aut")
         ),
         year = format(Sys.Date(), "%Y"),
         journal = "bioRxiv",

@@ -1,8 +1,22 @@
-plot_volcano <- function(accession, res_data, fc_thresh, p_thresh) {
-  hover_spec <- tibble::tibble(column = c("protein", "gene", "protein_site", "ModificationsNameList", "GlycanList", "logFC", "adj.P.Val"),
-                               label = c("Protein", "Gene", "Site", "Modifications", "Glycans", "logFC", "adj.P.Val"),
-                               expr = c("protein", "gene", "protein_site", "ModificationsNameList", "GlycanList", "round(logFC, 3)", "signif(adj.P.Val, 3)")) %>%
+
+.residueColors <- c(HexNAc = "#0072BC", Hex = "#00A651", Fuc = "#ED1C24", NeuAc = "#A54399", NeuGc = "#4AA8D8")
+
+plot_volcano <- function(accession, res_data, fc_thresh, p_thresh,
+                         metadata_cols = NULL) {
+  missing_metadata_cols <- setdiff(metadata_cols, names(res_data))
+  if (length(missing_metadata_cols) > 0) {
+    missing_list <- glue::glue_collapse(missing_metadata_cols, sep = ", ")
+    warning(glue::glue("The following metadata columns were not found in res_data and will be ignored: {missing_list}"),
+            call. = FALSE)
+  }
+
+  metadata_cols <- intersect(metadata_cols, names(res_data))
+
+  hover_spec <- tibble::tibble(column = c("protein", "gene", "protein_site", "GlycanList", metadata_cols, "logFC", "adj.P.Val"),
+                               label = c("Protein", "Gene", "Site", "Glycans", metadata_cols, "logFC", "adj.P.Val"),
+                               expr = c("protein", "gene", "protein_site", "GlycanList", glue::glue("`{metadata_cols}`"), "round(logFC, 3)", "signif(adj.P.Val, 3)")) %>%
     dplyr::filter(column %in% names(res_data)) %>%
+    dplyr::distinct(column, .keep_all = TRUE) %>%
     dplyr::mutate(piece = glue::glue("{label}: {{{expr}}}"))
   hover_template <- glue::glue_collapse(hover_spec$piece, sep = "<br>")
 
@@ -57,36 +71,123 @@ plot_volcano <- function(accession, res_data, fc_thresh, p_thresh) {
   return(main_plot)
 }
 
-plot_protein_heatmap <- function(accession, res_data, sample_meta, fc_thresh, p_thresh) {
-  sample_meta <- sample_meta %>%
-    dplyr::select(sample, group_colors)
+plot_protein_heatmap <- function(accession, expression_se, res_data = NULL, fc_thresh = 1, p_thresh = 0.2,
+                                 sort_by = "adj.P.Val", sort_desc = FALSE, residue_ranges = NULL) {
+  sample_meta <- SummarizedExperiment::colData(expression_se) %>%
+    as.data.frame(optional = TRUE) %>%
+    dplyr::select(sample, group, dplyr::any_of("group_colors"))
 
-  sample_cols <- sample_meta$sample
+  if (!"group_colors" %in% colnames(sample_meta)) {
+    group_levels <- unique(as.character(sample_meta$group))
+    group_palette <- stats::setNames(grDevices::hcl.colors(length(group_levels), palette = "Dark 3"), group_levels)
 
-  plot_data <- res_data %>%
-    dplyr::select(protein, logFC, adj.P.Val, id, dplyr::any_of(sample_cols))
+    sample_meta <- sample_meta %>%
+      dplyr::mutate(group_colors = unname(group_palette[as.character(group)]))
+  }
 
-  plot_data <- plot_data %>%
-    dplyr::filter(protein == accession) %>%
-    dplyr::arrange(adj.P.Val) %>%
-    tibble::rownames_to_column(var="glycoid") %>%
-    tibble::column_to_rownames(var="id")
+  sample_cols <- intersect(sample_meta$sample, colnames(expression_se))
+
+  plot_data <- SummarizedExperiment::rowData(expression_se) %>%
+    as.data.frame(optional = TRUE) %>%
+    tibble::rownames_to_column(var = "glycoid") %>%
+    dplyr::select(glycoid, protein, ID, dplyr::any_of(c("GlycanList", "protein_site"))) %>%
+    dplyr::filter(protein == accession)
 
   if (nrow(plot_data) == 0) return(NULL)
 
-  mat_unscaled <- plot_data %>%
-    dplyr::select(dplyr::any_of(sample_cols)) %>%
-    as.matrix()
+  if (!is.null(res_data)) {
+    plot_data <- plot_data %>%
+      dplyr::mutate(res_row = match(glycoid, rownames(res_data)))
+
+    plot_data <- plot_data %>%
+      dplyr::mutate(logFC = res_data$logFC[res_row],
+                    adj.P.Val = res_data$adj.P.Val[res_row])
+
+    if (!"GlycanList" %in% colnames(plot_data) && "GlycanList" %in% names(res_data)) {
+      plot_data <- plot_data %>%
+        dplyr::mutate(GlycanList = res_data$GlycanList[res_row])
+    }
+
+    if (!"protein_site" %in% colnames(plot_data) && "protein_site" %in% names(res_data)) {
+      plot_data <- plot_data %>%
+        dplyr::mutate(protein_site = res_data$protein_site[res_row])
+    }
+  }
+
+  has_glycans <- "GlycanList" %in% colnames(plot_data)
+
+  # Parses both "HexNAc(4)Hex(5)Fuc(1)NeuAc(2)" and "N4H5F1S2G0" style strings
+  if (has_glycans) {
+    plot_data <- plot_data %>%
+      dplyr::mutate(HexNAc = dplyr::coalesce(stringr::str_match(GlycanList, "HexNAc\\((\\d+)\\)")[, 2],
+                                             stringr::str_match(GlycanList, "^N(\\d+)H")[, 2]),
+                    Hex = dplyr::coalesce(stringr::str_match(GlycanList, "Hex\\((\\d+)\\)")[, 2],
+                                          stringr::str_match(GlycanList, "H(\\d+)F")[, 2]),
+                    Fuc = dplyr::coalesce(stringr::str_match(GlycanList, "Fuc\\((\\d+)\\)")[, 2],
+                                          stringr::str_match(GlycanList, "F(\\d+)S")[, 2]),
+                    NeuAc = dplyr::coalesce(stringr::str_match(GlycanList, "NeuAc\\((\\d+)\\)")[, 2],
+                                            stringr::str_match(GlycanList, "S(\\d+)(G|$)")[, 2]),
+                    NeuGc = dplyr::coalesce(stringr::str_match(GlycanList, "NeuGc\\((\\d+)\\)")[, 2],
+                                            stringr::str_match(GlycanList, "G(\\d+)$")[, 2])) %>%
+      dplyr::mutate(dplyr::across(c(HexNAc, Hex, Fuc, NeuAc, NeuGc), as.integer)) %>%
+      dplyr::mutate(dplyr::across(c(HexNAc, Hex, Fuc, NeuAc, NeuGc), ~ tidyr::replace_na(.x, 0L)))
+  }
+
+  # Optional filters on residue counts, e.g. list(Fuc = c(1, Inf), NeuAc = c(0, 2))
+  if (has_glycans && !is.null(residue_ranges)) {
+    for (r in names(residue_ranges)) {
+      plot_data <- plot_data %>%
+        dplyr::filter(.data[[r]] >= residue_ranges[[r]][1],
+                      .data[[r]] <= residue_ranges[[r]][2])
+    }
+  }
+
+  if (nrow(plot_data) == 0) return(NULL)
+
+  if ("protein_site" %in% colnames(plot_data)) {
+    plot_data <- plot_data %>%
+      dplyr::mutate(protein_site = as.integer(protein_site))
+  }
+  # Sort by one or more of: adj.P.Val, logFC, HexNAc, Hex, Fuc, NeuAc, NeuGc (those that exist)
+  sort_by <- intersect(sort_by, colnames(plot_data))
+
+  if (length(sort_by) > 0) {
+    plot_data <- plot_data %>%
+      dplyr::arrange(dplyr::across(dplyr::all_of(sort_by), ~ .x * dplyr::if_else(sort_desc, -1, 1)),
+                     dplyr::across(dplyr::any_of("adj.P.Val")))
+  }
+
+  mat_unscaled <- SummarizedExperiment::assay(expression_se, 1)[plot_data$glycoid, sample_cols, drop = FALSE]
+  rownames(mat_unscaled) <- plot_data$ID
 
   mat <- t(scale(t(mat_unscaled), center = TRUE, scale = TRUE))
+  mat[is.nan(mat)] <- 0
   # mat <- mat_unscaled
   limit <- max(abs(mat), na.rm = TRUE)
+  if (!is.finite(limit) || limit == 0) limit <- 1
 
-  sig_flags <- plot_data$adj.P.Val <= p_thresh & abs(plot_data$logFC) >=fc_thresh
+  sig_flags <- rep(FALSE, nrow(plot_data))
+
+  if (!is.null(res_data)) {
+    sig_flags <- plot_data$adj.P.Val <= p_thresh & abs(plot_data$logFC) >= fc_thresh
+    sig_flags[is.na(sig_flags)] <- FALSE
+  }
+
+  row_labels <- rownames(mat)
 
   group_colors <- sample_meta %>%
     dplyr::slice(match(colnames(mat), sample)) %>%
     dplyr::pull(group_colors)
+
+  group_colors[is.na(group_colors)] <- "#BDBDBD"
+  group_color_levels <- unique(group_colors)
+  group_index <- match(group_colors, group_color_levels)
+  n_groups <- length(group_color_levels)
+
+  group_scale <- unlist(lapply(seq_len(n_groups), function(i) {
+    list(list((i - 1) / n_groups, group_color_levels[i]),
+         list(i / n_groups, group_color_levels[i]))
+  }), recursive = FALSE)
 
   x_annotations <- lapply(seq_along(colnames(mat)), function(i) {
     list(x = i, y = min(1.002, 1 + 6 / nrow(mat)),
@@ -98,28 +199,145 @@ plot_protein_heatmap <- function(accession, res_data, sample_meta, fc_thresh, p_
          xanchor = "center", yanchor = "bottom")
   })
 
+  # SNFG-style symbol panel, drawn to the left of the heatmap in the same coordinate system
+  residue_levels <- c("HexNAc", "Hex", "Fuc", "NeuAc", "NeuGc")
+  snfg_symbols <- c(HexNAc = "square", Hex = "circle", Fuc = "triangle-up", NeuAc = "diamond", NeuGc = "diamond-wide")
+  snfg_colors <- .residueColors
+
+  keep_residues <- character()
+
+  if (has_glycans) {
+    keep_residues <- residue_levels[colSums(plot_data[, residue_levels, drop = FALSE]) > 0]
+  }
+
+  if (has_glycans && length(keep_residues) == 0) {
+    warning("GlycanList was found but no glycan residues could be parsed; the glycan symbol panel will not be drawn.", call. = FALSE)
+  }
+
+  n_res <- length(keep_residues)
+  sp <- if (n_res > 0) 0.25 * ncol(mat) / (n_res + 0.6) else 0
+
+  sym_df <- if (n_res > 0) {
+    plot_data %>%
+      dplyr::mutate(y = rev(seq_len(dplyr::n()))) %>%
+      dplyr::select(ID, GlycanList, y, dplyr::all_of(keep_residues)) %>%
+      tidyr::pivot_longer(dplyr::all_of(keep_residues), names_to = "residue", values_to = "count") %>%
+      dplyr::filter(count > 0) %>%
+      dplyr::mutate(residue = factor(residue, levels = keep_residues)) %>%
+      dplyr::mutate(x = (as.integer(residue) - (n_res + 1)) * sp)
+  } else {
+    data.frame()
+  }
+
+  sym_annotations <- lapply(seq_along(keep_residues), function(k) {
+    list(x = (k - (n_res + 1)) * sp, y = min(1.002, 1 + 6 / nrow(mat)),
+         text = keep_residues[k],
+         xref = "x", yref = "paper",
+         showarrow = FALSE,
+         textangle = -90,
+         font = list(color = snfg_colors[[keep_residues[k]]], size = 11),
+         xanchor = "center", yanchor = "bottom")
+  })
+
+  xaxis_args <- list(showticklabels = FALSE, side = "top", automargin = TRUE, zeroline = FALSE, showline = FALSE)
+
+  if (n_res > 0) {
+    xaxis_args$range <- c(-(n_res + 0.6) * sp, ncol(mat) + 0.5)
+  }
+
   mat_unscaled_rev <- mat_unscaled[nrow(mat_unscaled):1, , drop = FALSE]
   main_plot <- heatmaply::heatmaply(mat,
                                     colors = rev(RColorBrewer::brewer.pal(n = 7, name = "RdYlBu")),
                                     limits = c(-limit, limit),
                                     dendrogram = "none",
-                                    main = "A",
+                                    main = "",
                                     show_dendrogram = c(FALSE, FALSE),
-                                    grid_color = "grey60",
+                                    grid_color = NA,
                                     plot_method = "plotly",
                                     height = max(400, nrow(mat) * 30)) %>%
     plotly::style(customdata = mat_unscaled_rev,
-                  hovertemplate = "Row: %{y}<br>Col: %{x}<br>Intensity: %{customdata:.3f}<extra></extra>") %>%
+                  hovertemplate = "Row: %{y}<br>Col: %{x}<br>Intensity: %{customdata:.3f}<extra></extra>")
+
+  if (nrow(sym_df) > 0) {
+    main_plot <- main_plot %>%
+      plotly::add_trace(data = sym_df,
+                        x = ~x, y = ~y,
+                        type = "scatter", mode = "markers+text",
+                        color = ~residue, colors = snfg_colors[keep_residues],
+                        symbol = ~residue, symbols = unname(snfg_symbols[keep_residues]),
+                        text = ~count, textposition = "middle center",
+                        textfont = list(color = "white", size = 10),
+                        marker = list(size = 19, line = list(color = "grey20", width = 1)),
+                        cliponaxis = FALSE,
+                        hovertext = ~glue::glue("{ID}<br>{GlycanList}"), hoverinfo = "text",
+                        showlegend = FALSE, inherit = FALSE)
+  }
+
+  main_plot <- main_plot %>%
+    plotly::add_trace(type = "heatmap",
+                      x = seq_len(ncol(mat)), y = "Group", z = matrix(group_index, nrow = 1),
+                      colorscale = group_scale,
+                      zmin = 0.5, zmax = n_groups + 0.5,
+                      showscale = FALSE,
+                      text = matrix(as.character(sample_meta$group[match(colnames(mat), sample_meta$sample)]), nrow = 1),
+                      hoverinfo = "text",
+                      xaxis = "x", yaxis = "y2",
+                      xgap = 0, ygap = 0,
+                      inherit = FALSE)
+
+  # panel_shapes <- list()
+  #
+  # if (n_res > 0) {
+  #   panel_shapes <- list(list(type = "rect",
+  #                             x0 = -(n_res + 0.5) * sp, x1 = -0.5 * sp,
+  #                             y0 = 0.5, y1 = nrow(mat) + 0.5,
+  #                             xref = "x", yref = "y",
+  #                             fillcolor = "rgba(0,0,0,0)",
+  #                             line = list(color = "grey60", width = 1),
+  #                             layer = "above"))
+  # }
+
+  if (n_res > 0) {
+    panel_x <- c(-(n_res + 0.5) * sp,
+                 -0.5 * sp,
+                 -0.5 * sp,
+                 -(n_res + 0.5) * sp,
+                 -(n_res + 0.5) * sp)
+
+    panel_y <- c(0.5,
+                 0.5,
+                 nrow(mat) + 0.5,
+                 nrow(mat) + 0.5,
+                 0.5)
+
+    main_plot <- main_plot %>%
+      plotly::add_trace(x = panel_x, y = panel_y,
+                        type = "scatter", mode = "lines",
+                        line = list(color = "black", width = 1),
+                        hoverinfo = "skip",
+                        showlegend = FALSE,
+                        inherit = FALSE)
+  }
+
+  main_plot <- main_plot %>%
     plotly::layout(title = list(text = glue::glue("{accession}"),
                                 x = 0.25, y = 0.98,
                                 xanchor = "left"),
                    autosize=TRUE,
                    margin = list(t = 100),
-                   xaxis = list(showticklabels = FALSE, side = "top", automargin=TRUE),
-                   yaxis = list(ticktext = dplyr::if_else(sig_flags, as.character(glue::glue("<b>* {rownames(plot_data)}</b>")), rownames(plot_data)),
+                   xaxis = xaxis_args,
+                   # shapes = panel_shapes,
+                   yaxis = list(domain = c(0, 0.91),
+                                showgrid = FALSE,
+                                zeroline = FALSE,
+                                ticktext = dplyr::if_else(sig_flags, as.character(glue::glue("<b>* {row_labels}</b>")), row_labels),
                                 tickvals = rev(seq_len(nrow(mat))),
                                 tickmode = "array"),
-                   annotations = x_annotations,
+                   yaxis2 = list(domain = c(0.93, 0.96),
+                                 anchor = "x",
+                                 showticklabels = FALSE, showgrid = FALSE,
+                                 zeroline = FALSE, fixedrange = TRUE),
+                   annotations = c(x_annotations, sym_annotations),
                    coloraxis = list(colorbar = list(title = "Z-score")))
 
   return(main_plot)
@@ -131,7 +349,7 @@ parse_protein_summary <- function(prot_info) {
               uniprot_id = prot_info$primaryAccession,
               function_text = prot_info$comments %>%
                 purrr::keep(\(c) identical(c$commentType, "FUNCTION")) %>%
-                purrr::pluck(1, "texts", 1, "value", .default = NA_character_)))
+                purrr::pluck(1, "texts", 1, "value", .default = NULL)))
 }
 
 view_alphafold <- function(accession, site_summary) {
@@ -366,6 +584,6 @@ plot_protein_sites_interactive <- function(prot_info, site_summary, sig_genes) {
                   shareX = TRUE,
                   heights = c(0.6, 0.2, 0.2),
                   titleY = TRUE) %>%
-    plotly::layout(title = glue::glue("{accession} — {gene_name} — {prot_name}"),
+    plotly::layout(title = glue::glue("{accession} - {gene_name} - {prot_name}"),
                    legend = list(tracegroupgap = 20))
 }

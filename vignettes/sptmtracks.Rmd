@@ -1,0 +1,251 @@
+---
+title: "Introduction to sptmtracks"
+author: 
+  - name: Shriramprasad Venkatesan
+    affiliation:
+    - VBRI
+    email: svenkatesan@versiti.org
+output: 
+  BiocStyle::html_document:
+    self_contained: yes
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: show
+date: "`r doc_date()`"
+package: "`r pkg_ver('sptmtracks')`"
+vignette: >
+  %\VignetteIndexEntry{Introduction to sptmtracks}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}  
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE,
+    comment = "#>",
+    crop = NULL ## Related to https://stat.ethz.ch/pipermail/bioc-devel/2020-April/016656.html
+)
+```
+
+
+```{r vignetteSetup, echo=FALSE, message=FALSE, warning = FALSE}
+## Bib setup
+library("RefManageR")
+
+## Write bibliography information
+bib <- c(
+    R = citation(),
+    BiocStyle = citation("BiocStyle")[1],
+    knitr = citation("knitr")[1],
+    RefManageR = citation("RefManageR")[1],
+    rmarkdown = citation("rmarkdown")[1],
+    sessioninfo = citation("sessioninfo")[1],
+    testthat = citation("testthat")[1],
+    sptmtracks = citation("sptmtracks")[1]
+)
+```
+
+# Basics
+
+## Install `sptmtracks`
+
+`R` is an open-source statistical environment which can be easily modified to enhance its functionality via packages. `r Biocpkg("sptmtracks")` is a `R` package available via the [Bioconductor](http://bioconductor.org) repository for packages. `R` can be installed on any operating system from [CRAN](https://cran.r-project.org/) after which you can install `r Biocpkg("sptmtracks")` by using the following commands in your `R` session:
+
+```{r "install", eval = FALSE}
+if (!requireNamespace("BiocManager", quietly = TRUE)) {
+      install.packages("BiocManager")
+  }
+
+BiocManager::install("sptmtracks")
+
+## Check that you have a valid Bioconductor installation
+BiocManager::valid()
+```
+
+## Required knowledge
+
+`r Biocpkg("sptmtracks")` is based on other Bioconductor packages, in particular `r Biocpkg("SummarizedExperiment")`, which holds the expression data (the intensity matrix in `assay()`, the feature annotation in `rowData()` and the sample annotation in `colData()`), and `r Biocpkg("UniProt.ws")`, which maps protein IDs to UniProt accessions. The differential expression tables are ordinary data frames, for example the results of `r Biocpkg("limma")`. The interactive app is built with `r CRANpkg("shiny")`.
+
+If you are asking yourself the question "Where do I start using Bioconductor?" you might be interested in [this blog post](http://lcolladotor.github.io/2014/10/16/startbioc/#.VkOKbq6rRuU).
+
+## Asking for help
+
+As package developers, we try to explain clearly how to use our packages and in which order to use the functions. But `R` and `Bioconductor` have a steep learning curve so it is critical to learn where to ask for help. The blog post quoted above mentions some but we would like to highlight the [Bioconductor support site](https://support.bioconductor.org/) as the main resource for getting help: remember to use the `sptmtracks` tag and check [the older posts](https://support.bioconductor.org/tag/sptmtracks/). Other alternatives are available such as creating GitHub issues and tweeting. However, please note that if you want to receive help you should adhere to the [posting guidelines](http://www.bioconductor.org/help/support/posting-guide/). It is particularly critical that you provide a small reproducible example and your session information so package developers can track down the source of the error.
+
+## Citing `sptmtracks`
+
+We hope that `r Biocpkg("sptmtracks")` will be useful for your research. Please use the following information to cite the package and the overall approach. Thank you!
+
+```{r "citation"}
+## Citation info
+citation("sptmtracks")
+```
+
+# Quick start to using `sptmtracks`
+
+```{r "start", message=FALSE}
+library("sptmtracks")
+```
+
+## Example data
+
+```{r load}
+data(cptac_example)
+names(cptac_example)
+```
+
+The example is stored as the plain inputs of the constructor: a list of differential expression tables, an expression matrix, and sample and feature annotation. See `?cptac_example` for details.
+
+## Creating the object
+
+`sPTMtracksData()` accepts differential expression tables, expression data, or both. At least one of the two is required.
+
+```{r construct}
+obj <- sPTMtracksData(diffexp = cptac_example$diffexp,
+                      expression = cptac_example$expression,
+                      sample_metadata = cptac_example$sample_metadata,
+                      feature_metadata = cptac_example$feature_metadata)
+obj
+```
+
+## Standardizing column names
+
+The plots rely on fixed column names: `adj.P.Val`, `logFC`, `protein`, `gene`, `protein_site` and `GlycanList` in the tables; `protein`, `gene` and `ID` for features; `sample` and `group` for samples. `standardizeData()` renames your columns to these names. The example data already use them, so the defaults apply.
+
+```{r standardize}
+obj <- standardizeData(obj)
+```
+
+For data with other column names, map them explicitly. For example:
+
+```{r custom-columns, eval = FALSE}
+obj <- standardizeData(obj,
+                       pval_col = "FDR",
+                       logfc_col = "Log2FC_mean",
+                       glycan_col = "glycan",
+                       sample_col = "sample_id_unique",
+                       group_col = "sample_type")
+```
+
+`standardizeData()` also gives each table row names of the form `glycoform_N` and checks that these match the feature names of the expression data.
+
+## Which views can be drawn?
+
+`availablePlots()` compares the columns present in the object with what each view needs.
+
+```{r available}
+availablePlots(obj)
+```
+
+`missing_required` lists the columns that keep a view from being available, and `missing_optional` lists columns that would only add detail.
+
+The result depends on what you supply. With differential expression tables only, the heatmap is not available:
+
+```{r diffexp-only}
+diffexp_only <- sPTMtracksData(diffexp = cptac_example$diffexp)
+availablePlots(diffexp_only)
+```
+
+With expression data only, the views that need the differential expression tables are not available:
+
+```{r expression-only}
+expression_only <- sPTMtracksData(expression = cptac_example$expression,
+                                  sample_metadata = cptac_example$sample_metadata,
+                                  feature_metadata = cptac_example$feature_metadata)
+expression_only <- standardizeData(expression_only)
+availablePlots(expression_only)
+```
+
+## Accessing and changing the data
+
+Use the accessors, not the slots.
+
+```{r accessors}
+names(diffexp(obj))
+head(diffexp(obj, "Tumor vs NAT"))
+
+expressionSE(obj)
+```
+
+Tables can be replaced, added, or removed (with `NULL`) by name or position:
+
+```{r setters}
+diffexp(obj, "copy") <- diffexp(obj, "Tumor vs NAT")
+names(diffexp(obj))
+
+diffexp(obj, "copy") <- NULL
+names(diffexp(obj))
+```
+
+Replacing a table or the expression data does not standardize it. Run `standardizeData()` again afterwards.
+
+## Site summaries and significant glycoforms
+
+`siteSummaries()` summarizes, for each protein site, how many glycoforms are significant and in which direction. `sigGenesList()` returns the significant glycoforms. Both take the cutoffs as arguments.
+
+```{r analysis}
+summaries <- siteSummaries(obj)
+head(summaries[["Tumor vs NAT"]])
+
+vapply(sigGenesList(obj), nrow, integer(1))
+```
+
+A single comparison, with different cutoffs:
+
+```{r cutoffs}
+head(siteSummaries(obj, pval_cutoff = 0.05, logfc_cutoff = 1.5,
+                   contrast = "Tumor vs NAT"))
+```
+
+## Mapping Ensembl protein IDs to UniProt
+
+The plots that fetch protein annotation need UniProt accessions in the `protein` column. If your data use Ensembl protein IDs, `mapProteinIds()` converts them through the UniProt ID-mapping service. It needs an internet connection, so it is not run here.
+
+```{r map, eval = FALSE}
+obj <- mapProteinIds(obj)
+```
+
+## Launching the app
+
+```{r app, eval = FALSE}
+app <- run_app(obj, dataset_name = "CPTAC PDAC example")
+shiny::runApp(app)
+```
+
+# Reproducibility
+
+The `r Biocpkg("sptmtracks")` package `r Citep(bib[["sptmtracks"]])` was made possible thanks to:
+
+* R `r Citep(bib[["R"]])`
+* `r Biocpkg("BiocStyle")` `r Citep(bib[["BiocStyle"]])`
+* `r CRANpkg("knitr")` `r Citep(bib[["knitr"]])`
+* `r CRANpkg("RefManageR")` `r Citep(bib[["RefManageR"]])`
+* `r CRANpkg("rmarkdown")` `r Citep(bib[["rmarkdown"]])`
+* `r CRANpkg("sessioninfo")` `r Citep(bib[["sessioninfo"]])`
+* `r CRANpkg("testthat")` `r Citep(bib[["testthat"]])`
+
+This package was developed using `r BiocStyle::Biocpkg("biocthis")`.
+
+`R` session information.
+
+```{r reproduce3, echo=FALSE}
+## Session info
+library("sessioninfo")
+options(width = 120)
+session_info()
+```
+
+
+
+# Bibliography
+
+This vignette was generated using `r Biocpkg("BiocStyle")` `r Citep(bib[["BiocStyle"]])`
+with `r CRANpkg("knitr")` `r Citep(bib[["knitr"]])` and `r CRANpkg("rmarkdown")` `r Citep(bib[["rmarkdown"]])` running behind the scenes.
+
+Citations made with `r CRANpkg("RefManageR")` `r Citep(bib[["RefManageR"]])`.
+
+```{r vignetteBiblio, results = "asis", echo = FALSE, warning = FALSE, message = FALSE}
+## Print bibliography
+PrintBibliography(bib, .opts = list(hyperlink = "to.doc", style = "html"))
+```
