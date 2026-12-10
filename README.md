@@ -44,25 +44,22 @@ three-dimensional structure.
 ## Installation instructions
 
 Get the latest stable `R` release from
-[CRAN](http://cran.r-project.org/). Then install `sptmtracks` from
-[Bioconductor](http://bioconductor.org/) using the following code:
+[CRAN](http://cran.r-project.org/). Then install the development version
+of `sptmtracks` from GitHub:
 
 ``` r
 if (!requireNamespace("BiocManager", quietly = TRUE)) {
     install.packages("BiocManager")
 }
 
-# BiocManager::install("sptmtracks")
+BiocManager::install("tjgu/sPTMTracks")
 ```
 
-To install the development version from GitHub:
+Once the package is available from
+[Bioconductor](http://bioconductor.org/), it can be installed with:
 
 ``` r
-# if (!requireNamespace("remotes", quietly = TRUE)) {
-#     install.packages("remotes")
-# }
-# 
-# remotes::install_github("tjgu/sPTMTracks")
+# BiocManager::install("sptmtracks")
 ```
 
 ## Quickstart
@@ -101,9 +98,19 @@ availablePlots(obj)
 #> 7 heatmap          TRUE      <chr [0]>        <chr [0]>
 ```
 
-For a complete walkthrough, including data construction,
-standardization, accessors, site summaries, protein ID mapping, and the
-Shiny application, see the package vignette.
+To launch the Shiny application for this object:
+
+``` r
+app <- run_app(obj, dataset_name = "CPTAC PDAC example")
+shiny::runApp(app)
+```
+
+The protein annotation and AlphaFold views retrieve data from UniProt
+and AlphaFold, so they need an internet connection.
+
+For a walkthrough of data construction, standardization, accessors, site
+summaries and protein ID mapping, and for how to launch the Shiny
+application, see the package vignette.
 
 ## Citation
 
@@ -117,7 +124,7 @@ The package also relies on numerous R and Bioconductor packages, whose
 authors are acknowledged in the package vignette and associated
 publications.
 
-Support and contributions
+## Support and contributions
 
 For bug reports, feature requests, or questions about the package,
 please use the GitHub issue tracker.
@@ -125,7 +132,7 @@ please use the GitHub issue tracker.
 For questions related to Bioconductor usage, you can also visit the
 Bioconductor support site.
 
-Code of Conduct
+## Code of Conduct
 
 Please note that the sPTMTracks project is released with a Contributor
 Code of Conduct. By contributing to this project, you agree to abide by
