@@ -55,90 +55,78 @@ if (!requireNamespace("BiocManager", quietly = TRUE)) {
 # BiocManager::install("sptmtracks")
 ```
 
-And the development version from
-[GitHub](https://github.com/tjgu/sPTMTracks) with:
+To install the development version from GitHub:
 
 ``` r
-BiocManager::install("tjgu/sPTMTracks")
+# if (!requireNamespace("remotes", quietly = TRUE)) {
+#     install.packages("remotes")
+# }
+# 
+# remotes::install_github("tjgu/sPTMTracks")
 ```
 
-## Example
+## Quickstart
 
-This is a basic example which shows you how to solve a common problem:
+The following example demonstrates the basic workflow using the included
+CPTAC example dataset.
 
 ``` r
 library("sptmtracks")
-## basic example code
+
+# Load example data
+data(cptac_example)
+
+# Construct the sPTMtracksData object
+obj <- sPTMtracksData(
+    diffexp = cptac_example$diffexp,
+    expression = cptac_example$expression,
+    sample_metadata = cptac_example$sample_metadata,
+    feature_metadata = cptac_example$feature_metadata
+)
+
+# Standardize the input data
+obj <- standardizeData(obj)
+
+# Explore available visualizations
+availablePlots(obj)
+#> # A tibble: 7 × 4
+#>   plot             available missing_required missing_optional
+#>   <chr>            <lgl>     <list>           <list>          
+#> 1 gene_selector    TRUE      <chr [0]>        <chr [0]>       
+#> 2 diffexp_controls TRUE      <chr [0]>        <chr [0]>       
+#> 3 lollipop         TRUE      <chr [0]>        <chr [0]>       
+#> 4 volcano          TRUE      <chr [0]>        <chr [0]>       
+#> 5 alphafold        TRUE      <chr [0]>        <chr [0]>       
+#> 6 functional       TRUE      <chr [0]>        <chr [0]>       
+#> 7 heatmap          TRUE      <chr [0]>        <chr [0]>
 ```
 
-What is special about using `README.Rmd` instead of just `README.md`?
-You can include R chunks like so:
-
-``` r
-summary(cars)
-#>      speed           dist       
-#>  Min.   : 4.0   Min.   :  2.00  
-#>  1st Qu.:12.0   1st Qu.: 26.00  
-#>  Median :15.0   Median : 36.00  
-#>  Mean   :15.4   Mean   : 42.98  
-#>  3rd Qu.:19.0   3rd Qu.: 56.00  
-#>  Max.   :25.0   Max.   :120.00
-```
-
-You’ll still need to render `README.Rmd` regularly, to keep `README.md`
-up-to-date.
-
-You can also embed plots, for example:
-
-<img src="man/figures/README-pressure-1.png" alt="" width="100%" />
-
-In that case, don’t forget to commit and push the resulting figure
-files, so they display on GitHub!
+For a complete walkthrough, including data construction,
+standardization, accessors, site summaries, protein ID mapping, and the
+Shiny application, see the package vignette.
 
 ## Citation
 
-Below is the citation output from using `citation('sptmtracks')` in R.
-Please run this yourself to check for any updates on how to cite
-**sptmtracks**.
+To cite sPTMTracks, use:
 
 ``` r
-# print(citation('sptmtracks'), bibtex = TRUE)
+# citation("sptmtracks")
 ```
 
-Please note that the `sptmtracks` was only made possible thanks to many
-other R and bioinformatics software authors, which are cited either in
-the vignettes and/or the paper(s) describing this package.
+The package also relies on numerous R and Bioconductor packages, whose
+authors are acknowledged in the package vignette and associated
+publications.
 
-## Code of Conduct
+Support and contributions
 
-Please note that the `sptmtracks` project is released with a
-[Contributor Code of
-Conduct](http://bioconductor.org/about/code-of-conduct/). By
-contributing to this project, you agree to abide by its terms.
+For bug reports, feature requests, or questions about the package,
+please use the GitHub issue tracker.
 
-## Development tools
+For questions related to Bioconductor usage, you can also visit the
+Bioconductor support site.
 
-- Continuous code testing is possible thanks to [GitHub
-  actions](https://www.tidyverse.org/blog/2020/04/usethis-1-6-0/)
-  through *[usethis](https://CRAN.R-project.org/package=usethis)*,
-  *[remotes](https://CRAN.R-project.org/package=remotes)*, and
-  *[rcmdcheck](https://CRAN.R-project.org/package=rcmdcheck)* customized
-  to use [Bioconductor’s docker
-  containers](https://www.bioconductor.org/help/docker/) and
-  *[BiocCheck](https://bioconductor.org/packages/3.22/BiocCheck)*.
-- Code coverage assessment is possible thanks to
-  [codecov](https://codecov.io/gh) and
-  *[covr](https://CRAN.R-project.org/package=covr)*.
-- The [documentation website](http://tjgu.github.io/sptmtracks) is
-  automatically updated thanks to
-  *[pkgdown](https://CRAN.R-project.org/package=pkgdown)*.
-- The code is styled automatically thanks to
-  *[styler](https://CRAN.R-project.org/package=styler)*.
-- The documentation is formatted thanks to
-  *[devtools](https://CRAN.R-project.org/package=devtools)* and
-  *[roxygen2](https://CRAN.R-project.org/package=roxygen2)*.
+Code of Conduct
 
-For more details, check the `dev` directory.
-
-This package was developed using
-*[biocthis](https://bioconductor.org/packages/3.22/biocthis)*.
+Please note that the sPTMTracks project is released with a Contributor
+Code of Conduct. By contributing to this project, you agree to abide by
+its terms.
