@@ -185,7 +185,7 @@ methods::setMethod(f = "sigGenesList", signature = "sPTMtracksData",
 #' using the UniProt ID-mapping service through UniProt.ws. The original IDs
 #' are kept in a new ensembl_protein_id column.
 #'
-#' @details When one Ensembl protein maps to several UniProt accessions, the
+#' @details When one original ID maps to several UniProt accessions, the
 #'   reviewed (Swiss-Prot) accession is preferred. When several Ensembl
 #'   proteins map to one accession, the one with the most features is kept.
 #'   Features whose protein has no mapping, or whose Ensembl protein was not
@@ -222,8 +222,31 @@ methods::setGeneric("mapProteinIds",
 
 #' @rdname mapProteinIds
 #' @aliases mapProteinIds,sPTMtracksData-method
+#'
+#' @param id_type Type of the IDs currently in the protein column, named as in
+#'   the UniProt ID-mapping service, for example "Ensembl_Protein" (default),
+#'   "RefSeq_Protein", "GeneID" or "Gene_Name". See UniProt.ws::allFromKeys()
+#'   for all types.
+#' @param taxon_id NCBI taxonomy ID of the organism, for example 9606 for human.
+#'   Required when id_type is "Gene_Name", where it restricts the mapping to
+#'   that organism. Ignored for other types.
+#' @param original_col Name of the new column that keeps the original IDs.
+#'   Defaults to "ensembl_protein_id" when id_type is "Ensembl_Protein" and to
+#'   "original_id" otherwise.
 methods::setMethod(f = "mapProteinIds", signature = "sPTMtracksData",
-                   function(object, ...) {
+                   function(object, id_type = "Ensembl_Protein", taxon_id = NULL, original_col = NULL) {
+                     if (id_type == "Gene_Name" && is.null(taxon_id)) {
+                       stop("taxon_id is required when id_type is Gene_Name, for example 9606 for human.", call. = FALSE)
+                     }
+
+                     if (id_type != "Gene_Name" && !is.null(taxon_id)) {
+                       warning("taxon_id is only used when id_type is Gene_Name and was ignored.", call. = FALSE)
+                       taxon_id <- NULL
+                     }
+
+                     if (is.null(original_col)) {
+                       original_col <- if (id_type == "Ensembl_Protein") "ensembl_protein_id" else "original_id"
+                     }
 
                      diffexp <- object@diffexp
                      se <- object@expression
@@ -231,7 +254,6 @@ methods::setMethod(f = "mapProteinIds", signature = "sPTMtracksData",
                      tables_without_protein <- diffexp %>%
                        purrr::keep(~ !"protein" %in% colnames(.x)) %>%
                        names()
-
                      if (length(tables_without_protein) > 0) {
                        bad_tables <- glue::glue_collapse(tables_without_protein, sep = ", ")
                        stop(glue::glue("diffexp tables ({bad_tables}) have no protein column. Run standardizeData() first."), call. = FALSE)
@@ -254,24 +276,30 @@ methods::setMethod(f = "mapProteinIds", signature = "sPTMtracksData",
                        stop("There are no protein IDs to map.", call. = FALSE)
                      }
 
-                     mapped <- UniProt.ws::mapUniProt(from = "Ensembl_Protein", to = "UniProtKB", query = ids)
+                     query <- ids
+
+                     if (!is.null(taxon_id)) {
+                       query <- list(taxId = taxon_id, ids = ids)
+                     }
+
+                     mapped <- UniProt.ws::mapUniProt(from = id_type, to = "UniProtKB", query = query)
 
                      if (is.null(mapped) || nrow(mapped) == 0) {
                        stop("None of the protein IDs could be mapped to UniProt.", call. = FALSE)
                      }
 
-                     feature_counts <- tibble::tibble(ensembl_protein_id = feature_proteins) %>%
-                       dplyr::count(ensembl_protein_id, name = "n_features")
+                     feature_counts <- tibble::tibble(original_id = feature_proteins) %>%
+                       dplyr::count(original_id, name = "n_features")
 
                      mapping <- mapped %>%
-                       dplyr::transmute(ensembl_protein_id = From,
+                       dplyr::transmute(original_id = From,
                                         uniprot_id = Entry,
                                         reviewed = Reviewed == "reviewed") %>%
                        dplyr::filter(!is.na(uniprot_id)) %>%
-                       dplyr::arrange(ensembl_protein_id, dplyr::desc(reviewed), uniprot_id) %>%
-                       dplyr::distinct(ensembl_protein_id, .keep_all = TRUE) %>%
-                       dplyr::left_join(feature_counts, by = "ensembl_protein_id") %>%
-                       dplyr::arrange(uniprot_id, dplyr::desc(n_features), ensembl_protein_id) %>%
+                       dplyr::arrange(original_id, dplyr::desc(reviewed), uniprot_id) %>%
+                       dplyr::distinct(original_id, .keep_all = TRUE) %>%
+                       dplyr::left_join(feature_counts, by = "original_id") %>%
+                       dplyr::arrange(uniprot_id, dplyr::desc(n_features), original_id) %>%
                        dplyr::distinct(uniprot_id, .keep_all = TRUE)
 
                      n_before <- sum(vapply(diffexp, nrow, integer(1)))
@@ -281,11 +309,10 @@ methods::setMethod(f = "mapProteinIds", signature = "sPTMtracksData",
                      }
 
                      diffexp <- lapply(diffexp, function(df) {
-                       df <- df %>%
-                         dplyr::mutate(ensembl_protein_id = as.character(protein))
+                       df[[original_col]] <- as.character(df$protein)
 
                        df <- df %>%
-                         dplyr::mutate(protein = mapping$uniprot_id[match(ensembl_protein_id, mapping$ensembl_protein_id)]) %>%
+                         dplyr::mutate(protein = mapping$uniprot_id[match(.data[[original_col]], mapping$original_id)]) %>%
                          dplyr::filter(!is.na(protein))
 
                        return(df)
@@ -294,7 +321,7 @@ methods::setMethod(f = "mapProteinIds", signature = "sPTMtracksData",
                      if (!is.null(se)) {
                        row_data <- SummarizedExperiment::rowData(se)
                        row_data$ensembl_protein_id <- as.character(row_data$protein)
-                       row_data$protein <- mapping$uniprot_id[match(row_data$ensembl_protein_id, mapping$ensembl_protein_id)]
+                       row_data$protein <- mapping$uniprot_id[match(row_data[[original_col]], mapping$original_id)]
                        SummarizedExperiment::rowData(se) <- row_data
                        se <- se[!is.na(SummarizedExperiment::rowData(se)$protein), ]
                      }

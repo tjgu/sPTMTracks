@@ -574,4 +574,4 @@ utils::globalVariables(c("GlycanList", "ID", "adj.P.Val", "column", "description
                          "n_sig_glycoforms", "n_sites", "present", "protein", "protein_site",
                          "required", "res_row", "start", "top_glycoforms_text", "type",
                          "HexNAc", "Hex", "Fuc", "NeuAc", "NeuGc", "count", "residue", "x", "y",
-                         "From", "Entry", "Reviewed", "ensembl_protein_id", "uniprot_id", "reviewed", "n_features", ".data"))
+                         "From", "Entry", "Reviewed", "ensembl_protein_id", "uniprot_id", "reviewed", "n_features", ".data", "original_id"))

@@ -1,7 +1,52 @@
 
 .residueColors <- c(HexNAc = "#0072BC", Hex = "#00A651", Fuc = "#ED1C24", NeuAc = "#A54399", NeuGc = "#4AA8D8")
 
-plot_volcano <- function(accession, res_data, fc_thresh, p_thresh,
+#' Fetch a UniProt record
+#'
+#' Retrieves the UniProt entry of a protein through the UniProt REST service.
+#' Needs an internet connection.
+#'
+#' @param accession UniProt accession, for example "P04233".
+#'
+#' @return A list with the parsed JSON record, as used by
+#'   \code{\link{plot_protein_sites_interactive}}.
+#'
+#' @export
+get_uniprot_record <- function(accession) {
+  record <- httr::GET(url = glue::glue("https://rest.uniprot.org/uniprotkb/{accession}.json")) %>%
+    httr::content()
+
+  return(record)
+}
+
+#' Volcano plot of one comparison
+#'
+#' Plots the log fold change against the adjusted p-value of every glycoform
+#' in one comparison and highlights the glycoforms of one protein.
+#'
+#' @param accession UniProt accession of the protein to highlight.
+#' @param res_data Data frame of one comparison with the standardized columns
+#'   `adj.P.Val`, `logFC` and `protein`. The columns `gene`, `protein_site` and
+#'   `GlycanList` are added to the hover text when present. See
+#'   \code{\link{standardizeData}} and \code{\link{diffexp}}.
+#' @param fc_thresh Absolute log fold-change threshold, drawn as dashed lines.
+#' @param p_thresh Adjusted p-value threshold, drawn as a dashed line.
+#' @param metadata_cols Optional character vector of further columns of
+#'   `res_data` to show in the hover text. Names that are not found are ignored
+#'   with a warning.
+#'
+#' @return A plotly object.
+#'
+#' @export
+#' @examples
+#' data(cptac_example)
+#' obj <- standardizeData(do.call(sPTMtracksData, cptac_example))
+#' res_data <- diffexp(obj, "Tumor vs NAT")
+#'
+#' p <- plot_volcano(res_data$protein[1], res_data = res_data,
+#'                   fc_thresh = 1, p_thresh = 0.2)
+#' if (interactive()) p
+plot_volcano <- function(accession, res_data, fc_thresh = 1, p_thresh = 0.2,
                          metadata_cols = NULL) {
   missing_metadata_cols <- setdiff(metadata_cols, names(res_data))
   if (length(missing_metadata_cols) > 0) {
@@ -54,15 +99,21 @@ plot_volcano <- function(accession, res_data, fc_thresh, p_thresh,
                       marker = list(size = 10, color = "#E41A1C",
                                     line = list(width = 1, color = "black")),
                       showlegend = FALSE) %>%
-    plotly::layout(xaxis = list(title = "logFC"),
-                   yaxis = list(title = "-log10(adj. P-value)"),
+    plotly::layout(xaxis = list(title = list(text = "log<sub>2</sub>(Fold Change)", font = list(family = "Arial", bold = TRUE)),
+                                showline = TRUE,
+                                ticks = "outside",
+                                range = c(-max(abs(plot_data$logFC), na.rm = TRUE),
+                                          max(abs(plot_data$logFC), na.rm = TRUE))),
+                   yaxis = list(title = list(text = "-log<sub>10</sub>(adj. P-value)", font = list(family = "Arial", bold = TRUE)),
+                                showline = TRUE,
+                                ticks = "outside"),
                    shapes = list(list(type = "line", x0 = -fc_thresh, x1 = -fc_thresh, y0 = 0, y1 = 1,
                                       xref = "x", yref = "paper",
                                       line = list(dash = "dash", color = "black")),
                                  list(type = "line", x0 = fc_thresh, x1 = fc_thresh, y0 = 0, y1 = 1,
                                       xref = "x", yref = "paper",
                                       line = list(dash = "dash", color = "black")),
-                                 list(type = "line", x0 = min(plot_data$logFC, na.rm = TRUE), x1 = max(plot_data$logFC, na.rm = TRUE),
+                                 list(type = "line", x0 = -max(abs(plot_data$logFC), na.rm = TRUE), x1 = max(abs(plot_data$logFC), na.rm = TRUE),
                                       y0 = -log10(p_thresh), y1 = -log10(p_thresh),
                                       xref = "x", yref = "y", line = list(dash = "dash", color = "black"))),
                    annotations = list(list(x = 0, y = -log10(p_thresh),
@@ -71,8 +122,44 @@ plot_volcano <- function(accession, res_data, fc_thresh, p_thresh,
   return(main_plot)
 }
 
+#' Heatmap of the glycoforms of one protein
+#'
+#' Shows the abundance of each glycoform of a protein across samples, scaled
+#' within each row, with the sample groups, and the glycan composition when
+#' available.
+#'
+#' @param accession UniProt accession of the protein.
+#' @param expression_se A SummarizedExperiment with the standardized feature
+#'   annotation (`protein`, `ID`) and sample annotation (`sample`, `group`). The
+#'   first assay is used. See \code{\link{expressionSE}}.
+#' @param res_data Optional data frame of one comparison, with row names
+#'   matching the feature names of `expression_se`. When given, significant
+#'   glycoforms are marked and rows can be sorted by `adj.P.Val` and `logFC`.
+#' @param fc_thresh Absolute log fold-change threshold used to mark significant
+#'   rows.
+#' @param p_thresh Adjusted p-value threshold used to mark significant rows.
+#' @param sort_by Character vector of the columns to sort the rows by, in order.
+#'   Any of "adj.P.Val", "logFC", "protein_site", "HexNAc", "Hex", "Fuc",
+#'   "NeuAc" and "NeuGc". Columns that are not available are ignored.
+#' @param sort_desc Sort in descending order when TRUE.
+#' @param residue_ranges Optional named list restricting the monosaccharide
+#'   counts, for example `list(Fuc = c(1, Inf), NeuAc = c(0, 2))`.
+#' @param show_sample_names Show the sample names above the columns when TRUE.
+#'
+#' @return A plotly object, or NULL when no glycoform of the protein remains.
+#'
+#' @export
+#' @examples
+#' data(cptac_example)
+#' obj <- standardizeData(do.call(sPTMtracksData, cptac_example))
+#' res_data <- diffexp(obj, "Tumor vs NAT")
+#'
+#' p <- plot_protein_heatmap(res_data$protein[1], expression_se = expressionSE(obj),
+#'                           res_data = res_data, fc_thresh = 1, p_thresh = 0.2,
+#'                           sort_by = "logFC", sort_desc = TRUE)
+#' if (interactive()) p
 plot_protein_heatmap <- function(accession, expression_se, res_data = NULL, fc_thresh = 1, p_thresh = 0.2,
-                                 sort_by = "adj.P.Val", sort_desc = FALSE, residue_ranges = NULL) {
+                                 sort_by = "adj.P.Val", sort_desc = FALSE, residue_ranges = NULL, show_sample_names = TRUE) {
   sample_meta <- SummarizedExperiment::colData(expression_se) %>%
     as.data.frame(optional = TRUE) %>%
     dplyr::select(sample, group, dplyr::any_of("group_colors"))
@@ -119,16 +206,11 @@ plot_protein_heatmap <- function(accession, expression_se, res_data = NULL, fc_t
   # Parses both "HexNAc(4)Hex(5)Fuc(1)NeuAc(2)" and "N4H5F1S2G0" style strings
   if (has_glycans) {
     plot_data <- plot_data %>%
-      dplyr::mutate(HexNAc = dplyr::coalesce(stringr::str_match(GlycanList, "HexNAc\\((\\d+)\\)")[, 2],
-                                             stringr::str_match(GlycanList, "^N(\\d+)H")[, 2]),
-                    Hex = dplyr::coalesce(stringr::str_match(GlycanList, "Hex\\((\\d+)\\)")[, 2],
-                                          stringr::str_match(GlycanList, "H(\\d+)F")[, 2]),
-                    Fuc = dplyr::coalesce(stringr::str_match(GlycanList, "Fuc\\((\\d+)\\)")[, 2],
-                                          stringr::str_match(GlycanList, "F(\\d+)S")[, 2]),
-                    NeuAc = dplyr::coalesce(stringr::str_match(GlycanList, "NeuAc\\((\\d+)\\)")[, 2],
-                                            stringr::str_match(GlycanList, "S(\\d+)(G|$)")[, 2]),
-                    NeuGc = dplyr::coalesce(stringr::str_match(GlycanList, "NeuGc\\((\\d+)\\)")[, 2],
-                                            stringr::str_match(GlycanList, "G(\\d+)$")[, 2])) %>%
+      dplyr::mutate(HexNAc = stringr::str_extract(GlycanList, "(?<=HexNAc\\()\\d+|(?<=N)\\d+"),
+                    Hex = stringr::str_extract(GlycanList, "(?<=Hex\\()\\d+|(?<=H)\\d+"),
+                    Fuc = stringr::str_extract(GlycanList, "(?<=Fuc\\()\\d+|(?<=F)\\d+"),
+                    NeuAc = stringr::str_extract(GlycanList, "(?<=NeuAc\\()\\d+|(?<=S)\\d+"),
+                    NeuGc = stringr::str_extract(GlycanList, "(?<=NeuGc\\()\\d+|(?<=G)\\d+")) %>%
       dplyr::mutate(dplyr::across(c(HexNAc, Hex, Fuc, NeuAc, NeuGc), as.integer)) %>%
       dplyr::mutate(dplyr::across(c(HexNAc, Hex, Fuc, NeuAc, NeuGc), ~ tidyr::replace_na(.x, 0L)))
   }
@@ -184,20 +266,46 @@ plot_protein_heatmap <- function(accession, expression_se, res_data = NULL, fc_t
   group_index <- match(group_colors, group_color_levels)
   n_groups <- length(group_color_levels)
 
+  group_names <- as.character(sample_meta$group[match(colnames(mat), sample_meta$sample)])
+  group_names[is.na(group_names)] <- "Unknown"
+  group_runs <- rle(group_names)
+  run_ends <- cumsum(group_runs$lengths)
+  run_starts <- run_ends - group_runs$lengths + 1
+  run_centers <- (run_starts + run_ends) / 2
+
+  run_rgb <- grDevices::col2rgb(group_colors[run_starts])
+  run_luminance <- 0.299 * run_rgb["red", ] + 0.587 * run_rgb["green", ] + 0.114 * run_rgb["blue", ]
+  run_text_colors <- ifelse(run_luminance > 150, "black", "white")
+
+  # Label only runs wide enough to hold their name
+  labeled_runs <- which(group_runs$lengths >= max(1, 0.03 * ncol(mat)))
+
+  group_annotations <- lapply(labeled_runs, function(i) {
+    list(x = run_centers[i], y = 0.945,
+         text = group_runs$values[i],
+         xref = "x", yref = "paper",
+         showarrow = FALSE,
+         font = list(color = run_text_colors[i], size = 10),
+         xanchor = "center", yanchor = "middle")
+  })
+
   group_scale <- unlist(lapply(seq_len(n_groups), function(i) {
     list(list((i - 1) / n_groups, group_color_levels[i]),
          list(i / n_groups, group_color_levels[i]))
   }), recursive = FALSE)
 
-  x_annotations <- lapply(seq_along(colnames(mat)), function(i) {
-    list(x = i, y = min(1.002, 1 + 6 / nrow(mat)),
-         text = colnames(mat)[i],
-         xref = "x", yref = "paper",
-         showarrow = FALSE,
-         textangle = -90,
-         font = list(color = group_colors[i], size = 11),
-         xanchor = "center", yanchor = "bottom")
-  })
+  x_annotations <- list()
+  if (show_sample_names) {
+    x_annotations <- lapply(seq_along(colnames(mat)), function(i) {
+      list(x = i, y = min(1.002, 1 + 6 / nrow(mat)),
+           text = colnames(mat)[i],
+           xref = "x", yref = "paper",
+           showarrow = FALSE,
+           textangle = -90,
+           font = list(color = group_colors[i], size = 11),
+           xanchor = "center", yanchor = "bottom")
+    })
+  }
 
   # SNFG-style symbol panel, drawn to the left of the heatmap in the same coordinate system
   residue_levels <- c("HexNAc", "Hex", "Fuc", "NeuAc", "NeuGc")
@@ -333,11 +441,11 @@ plot_protein_heatmap <- function(accession, expression_se, res_data = NULL, fc_t
                                 ticktext = dplyr::if_else(sig_flags, as.character(glue::glue("<b>* {row_labels}</b>")), row_labels),
                                 tickvals = rev(seq_len(nrow(mat))),
                                 tickmode = "array"),
-                   yaxis2 = list(domain = c(0.93, 0.96),
+                   yaxis2 = list(domain = c(0.92, 0.97),
                                  anchor = "x",
                                  showticklabels = FALSE, showgrid = FALSE,
                                  zeroline = FALSE, fixedrange = TRUE),
-                   annotations = c(x_annotations, sym_annotations),
+                   annotations = c(x_annotations, sym_annotations, group_annotations),
                    coloraxis = list(colorbar = list(title = "Z-score")))
 
   return(main_plot)
@@ -352,6 +460,30 @@ parse_protein_summary <- function(prot_info) {
                 purrr::pluck(1, "texts", 1, "value", .default = NULL)))
 }
 
+#' AlphaFold structure with the glycosites marked
+#'
+#' Shows the AlphaFold model of a protein coloured by model confidence, with
+#' each glycosite drawn as a sphere coloured by direction of change. The model
+#' is of the unmodified protein.
+#'
+#' @param accession UniProt accession of the protein.
+#' @param site_summary Site summary of one comparison, from
+#'   \code{\link{siteSummaries}} with the `contrast` argument.
+#'
+#' @return An NGLVieweR object.
+#'
+#' @export
+#' @examples
+#' data(cptac_example)
+#' obj <- standardizeData(do.call(sPTMtracksData, cptac_example))
+#' accession <- diffexp(obj, "Tumor vs NAT")$protein[1]
+#' site_summary <- siteSummaries(obj, contrast = "Tumor vs NAT")
+#'
+#' \donttest{
+#' # Needs an internet connection
+#' v <- view_alphafold(accession, site_summary)
+#' if (interactive()) v
+#' }
 view_alphafold <- function(accession, site_summary) {
   site_summary <- site_summary %>%
     dplyr::select(protein, protein_site, is_hit, mean_logFC, direction)
@@ -400,6 +532,35 @@ view_alphafold <- function(accession, site_summary) {
   return(main_plot)
 }
 
+#' Lollipop plot of the glycosites of one protein
+#'
+#' Shows the site-level change along the protein sequence, with UniProt
+#' topology and annotation tracks.
+#'
+#' @param prot_info The UniProt record of the protein, from
+#'   \code{\link{get_uniprot_record}}.
+#' @param site_summary Site summary of one comparison, from
+#'   \code{\link{siteSummaries}} with the `contrast` argument.
+#' @param sig_genes Significant glycoforms of the same comparison, from
+#'   \code{\link{sigGenesList}} with the `contrast` argument.
+#'
+#' @return A plotly object.
+#'
+#' @export
+#' @examples
+#' data(cptac_example)
+#' obj <- standardizeData(do.call(sPTMtracksData, cptac_example))
+#' accession <- diffexp(obj, "Tumor vs NAT")$protein[1]
+#'
+#' site_summary <- siteSummaries(obj, contrast = "Tumor vs NAT")
+#' sig_genes <- sigGenesList(obj, contrast = "Tumor vs NAT")
+#'
+#' \donttest{
+#' # Needs an internet connection
+#' prot_info <- get_uniprot_record(accession)
+#' p <- plot_protein_sites_interactive(prot_info, site_summary, sig_genes)
+#' if (interactive()) p
+#' }
 plot_protein_sites_interactive <- function(prot_info, site_summary, sig_genes) {
   sig_genes <- sig_genes %>%
     dplyr::select(protein, protein_site, logFC, adj.P.Val, GlycanList)

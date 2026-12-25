@@ -7,12 +7,30 @@
 \usage{
 mapProteinIds(object, ...)
 
-\S4method{mapProteinIds}{sPTMtracksData}(object, ...)
+\S4method{mapProteinIds}{sPTMtracksData}(
+  object,
+  id_type = "Ensembl_Protein",
+  taxon_id = NULL,
+  original_col = NULL
+)
 }
 \arguments{
 \item{object}{An sPTMtracksData object, after standardizeData().}
 
 \item{...}{Additional arguments passed to methods.}
+
+\item{id_type}{Type of the IDs currently in the protein column, named as in
+the UniProt ID-mapping service, for example "Ensembl_Protein" (default),
+"RefSeq_Protein", "GeneID" or "Gene_Name". See UniProt.ws::allFromKeys()
+for all types.}
+
+\item{taxon_id}{NCBI taxonomy ID of the organism, for example 9606 for human.
+Required when id_type is "Gene_Name", where it restricts the mapping to
+that organism. Ignored for other types.}
+
+\item{original_col}{Name of the new column that keeps the original IDs.
+Defaults to "ensembl_protein_id" when id_type is "Ensembl_Protein" and to
+"original_id" otherwise.}
 }
 \value{
 An sPTMtracksData object with UniProt accessions in the protein
@@ -25,7 +43,7 @@ using the UniProt ID-mapping service through UniProt.ws. The original IDs
 are kept in a new ensembl_protein_id column.
 }
 \details{
-When one Ensembl protein maps to several UniProt accessions, the
+When one original ID maps to several UniProt accessions, the
 reviewed (Swiss-Prot) accession is preferred. When several Ensembl
 proteins map to one accession, the one with the most features is kept.
 Features whose protein has no mapping, or whose Ensembl protein was not

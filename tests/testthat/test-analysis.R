@@ -53,6 +53,26 @@ test_that("sigGenesList keeps the significant glycoforms", {
   expect_equal(nrow(sigGenesList(obj, pval_cutoff = 0.02, contrast = "comparison")), 1)
 })
 
+test_that("mapProteinIds requires an organism for gene names", {
+  obj <- sPTMtracksData(diffexp = list(a = data.frame(protein = "TP53", gene = "TP53",
+                                                      adj.P.Val = 0.01, logFC = 1)))
+
+  expect_error(mapProteinIds(obj, id_type = "Gene_Name"), "taxon_id is required")
+})
+
+test_that("mapProteinIds maps gene names within an organism", {
+  skip_if_offline("rest.uniprot.org")
+
+  tab <- data.frame(protein = c("M6PR", "CD74"), gene = c("M6PR", "CD74"),
+                    adj.P.Val = c(0.01, 0.2), logFC = c(1.5, -0.4))
+  obj <- standardizeData(sPTMtracksData(diffexp = list(example = tab)))
+
+  obj <- mapProteinIds(obj, id_type = "Gene_Name", taxon_id = 9606)
+
+  expect_equal(diffexp(obj, "example")$protein, c("P20645", "P04233"))
+  expect_equal(diffexp(obj, "example")$original_id, c("M6PR", "CD74"))
+})
+
 test_that("mapProteinIds checks its input before querying", {
   expect_error(mapProteinIds(sPTMtracksData(diffexp = list(a = data.frame(x = 1)))),
                "have no protein column")
@@ -75,4 +95,24 @@ test_that("mapProteinIds maps Ensembl proteins to UniProt accessions", {
   expect_message(obj <- mapProteinIds(obj), "Kept 2 of 2 protein IDs")
   expect_equal(diffexp(obj, "example")$protein, c("P20645", "P04233"))
   expect_equal(diffexp(obj, "example")$ensembl_protein_id, tab$protein)
+})
+
+test_that("plot_volcano returns a plotly object", {
+  p <- plot_volcano("P1", toy_diffexp, fc_thresh = 1, p_thresh = 0.2)
+  expect_s3_class(p, "plotly")
+
+  expect_warning(plot_volcano("P1", toy_diffexp, fc_thresh = 1, p_thresh = 0.2, metadata_cols = "nope"),
+                 "not found in res_data")
+})
+
+test_that("plot_protein_heatmap returns a plotly object or NULL", {
+  obj <- standardizeData(sPTMtracksData(diffexp = list(comparison = toy_diffexp),
+                                        expression = toy_matrix,
+                                        sample_metadata = toy_sample_metadata,
+                                        feature_metadata = toy_feature_metadata))
+
+  p <- plot_protein_heatmap("P1", expressionSE(obj), res_data = diffexp(obj, "comparison"))
+  expect_s3_class(p, "plotly")
+
+  expect_null(plot_protein_heatmap("none", expressionSE(obj)))
 })

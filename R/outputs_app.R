@@ -45,14 +45,19 @@ app_server <- function(sptm_data, volcano_metadata_cols = NULL) {
     prot_info <- shiny::reactive({
       shiny::req(input$accession)
 
-      httr::GET(url = glue::glue("https://rest.uniprot.org/uniprotkb/{input$accession}.json")) %>%
-        httr::content()
+      get_uniprot_record(input$accession)
     })
 
     sort_key <- shiny::reactiveVal("adj.P.Val")
     sort_desc <- shiny::reactiveVal(FALSE)
-    sort_labels <- c(adj.P.Val = "P-value", logFC = "logFC", protein_site = "Site", HexNAc = "HexNAc", Hex = "Hex", Fuc = "Fuc", NeuAc = "NeuAc", NeuGc = "NeuGc")
+    n_samples <- if (is.null(expressionSE(sptm_data))) 0L else ncol(expressionSE(sptm_data))
+    show_sample_names <- shiny::reactiveVal(n_samples <= 50)
 
+    shiny::observeEvent(input$toggle_sample_names, {
+      show_sample_names(!show_sample_names())
+    })
+
+    sort_labels <- c(adj.P.Val = "P-value", logFC = "logFC", protein_site = "Site", HexNAc = "HexNAc", Hex = "Hex", Fuc = "Fuc", NeuAc = "NeuAc", NeuGc = "NeuGc")
     lapply(names(sort_labels), function(key) {
       shiny::observeEvent(input[[as.character(glue::glue("sort_{key}"))]], {
         sort_key(key)
@@ -89,7 +94,11 @@ app_server <- function(sptm_data, volcano_metadata_cols = NULL) {
                                      class = "btn-sm",
                                      style = "min-width: 105px; margin-right: 8px; background-color: white; color: #495057; border: 1px solid #495057; font-size: 12px; padding: 2px 8px;"),
                  shiny::span("Sort by:", style = "font-size: 13px; font-weight: 600; margin-right: 4px;"),
-                 sort_buttons)
+                 sort_buttons,
+                 shiny::actionButton(inputId = "toggle_sample_names",
+                                     label = if (show_sample_names()) "Sample names: on" else "Sample names: off",
+                                     class = "btn-sm",
+                                     style = "min-width: 120px; margin-left: 12px; background-color: white; color: #495057; border: 1px solid #495057; font-size: 12px; padding: 2px 8px;"))
     })
 
     shiny::observe({
@@ -194,7 +203,8 @@ app_server <- function(sptm_data, volcano_metadata_cols = NULL) {
                            fc_thresh = input$fc_thresh,
                            p_thresh = input$p_thresh,
                            sort_by = sort_key(),
-                           sort_desc = sort_desc())
+                           sort_desc = sort_desc(),
+                           show_sample_names = show_sample_names())
     })
   }
 
