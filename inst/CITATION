@@ -1,0 +1,31 @@
+pkgVer <- function(pkg) {
+    if (!exists("meta") || is.null(meta)) meta <- packageDescription(pkg)
+    ver <- meta$Version
+    paste0('https://github.com/tjgu/sPTMTracks/', pkg, ' - R package version ', ver)
+}
+
+c(
+
+    bibentry(bibtype="manual",
+        title = "sPTMtracks",
+        author = personList(
+                    person("Tongjun", "Gu", email = "email1@example.com", role = c("aut", "cre")),
+                    person("Shriramprasad", "Venkatesan", email = "email2@example.com", role = "aut")
+        ),
+        year = format(Sys.Date(), "%Y"),
+        url = "http://www.bioconductor.org/packages/sptmtracks",
+        note = pkgVer('sptmtracks'),
+        doi = '10.18129/B9.bioc.sptmtracks'
+    ),
+    bibentry(bibtype="article",
+        title = "sPTMtracks",
+        author = personList(
+                    person("Tongjun", "Gu", email = "email1@example.com", role = c("aut", "cre")),
+                    person("Shriramprasad", "Venkatesan", email = "email2@example.com", role = "aut")
+        ),
+        year = format(Sys.Date(), "%Y"),
+        journal = "bioRxiv",
+        doi = "10.1101/TODO",
+        url = "https://www.biorxiv.org/content/10.1101/TODO"
+    )
+)
