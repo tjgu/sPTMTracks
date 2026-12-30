@@ -50,4 +50,4 @@ Imports:
     UniProt.ws,
     utils
 VignetteBuilder: knitr
-
+LazyData: true

@@ -16,9 +16,9 @@
 #'   \item{expression}{A numeric matrix of glycoform abundances, 284 glycoforms
 #'     by 40 samples.}
 #'   \item{sample_metadata}{A data frame with one row per sample: the sample ID
-#'     (sample_id_unique), sample_type and group_colors.}
+#'     (sample_id_unique), group and group_colors.}
 #'   \item{feature_metadata}{A data frame with one row per glycoform: protein,
-#'     gene, ID and ensembl_protein_id.}
+#'     gene, ID, GlycanList, protein_site and ensembl_protein_id.}
 #' }
 #'
 #' @source Built by `data-raw/cptac_example.R`.

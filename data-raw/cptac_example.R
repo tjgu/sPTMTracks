@@ -67,8 +67,8 @@ rownames(expression) <- feature_ids
 rownames(example_diffexp) <- feature_ids
 
 feature_metadata <- example_diffexp %>%
-  dplyr::select(protein, gene, Feature) %>%
-  dplyr::rename(ID = Feature)
+  dplyr::select(protein, gene, Feature, glycan, protein_site) %>%
+  dplyr::rename(ID = Feature, GlycanList = glycan)
 rownames(feature_metadata) <- feature_ids
 
 sample_metadata <- example_samples %>%
@@ -84,7 +84,7 @@ sptm_obj <- sPTMtracksData(diffexp = list("Tumor vs NAT" = example_diffexp),
 sptm_obj <- standardizeData(sptm_obj, pval_col = "FDR", logfc_col = "Log2FC_mean", glycan_col = "glycan",
                             sample_col = "sample_id_unique", group_col = "sample_type")
 
-sptm_obj <- mapProteinIds(sptm_obj)
+sptm_obj <- mapProteinIds(sptm_obj, id_type = "Ensembl_Protein")
 
 # ---- renumber features so tables and expression stay aligned by position ----
 final_table <- diffexp(sptm_obj, 1)
@@ -109,3 +109,13 @@ cptac_example <- list(diffexp = list("Tumor vs NAT" = final_table),
                       feature_metadata = final_feature_metadata)
 
 usethis::use_data(cptac_example, overwrite = TRUE, compress = "xz")
+
+# ---- check the stored inputs and print the numbers used in the documentation ----
+check_obj <- standardizeData(do.call(sPTMtracksData, cptac_example))
+stopifnot(all(availablePlots(check_obj)$available))
+check_obj
+
+length(unique(final_feature_metadata$protein))
+dim(final_expression)
+table(final_sample_metadata$group)
+file.size("data/cptac_example.rda")

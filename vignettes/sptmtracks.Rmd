@@ -95,7 +95,7 @@ data(cptac_example)
 names(cptac_example)
 ```
 
-The example is stored as the plain inputs of the constructor: a list of differential expression tables, an expression matrix, and sample and feature annotation. See `?cptac_example` for details.
+The example is stored as the plain inputs of the constructor: a list of differential expression tables, an expression matrix, and sample and feature annotation. The feature annotation carries the UniProt accession, gene, a feature identifier, the glycan composition and the site of each glycoform. See `?cptac_example` for details.
 
 ## Creating the object
 
@@ -198,20 +198,83 @@ head(siteSummaries(obj, pval_cutoff = 0.05, logfc_cutoff = 1.5,
                    contrast = "Tumor vs NAT"))
 ```
 
-## Mapping Ensembl protein IDs to UniProt
+## Plotting without the app
 
-The plots that fetch protein annotation need UniProt accessions in the `protein` column. If your data use Ensembl protein IDs, `mapProteinIds()` converts them through the UniProt ID-mapping service. It needs an internet connection, so it is not run here.
+The plots of the application are also available as functions. The volcano plot and the heatmap work offline and take plain data frames, so they can be used in scripts and reports. Here we plot the protein with the most significant glycoform of the comparison.
 
-```{r map, eval = FALSE}
-obj <- mapProteinIds(obj)
+```{r plot-setup}
+res <- diffexp(obj, "Tumor vs NAT")
+accession <- res$protein[which.min(res$adj.P.Val)]
 ```
 
+The volcano plot shows every glycoform of the comparison and highlights the glycoforms of the chosen protein. Further columns can be added to the hover text with `metadata_cols`.
+
+```{r volcano}
+plot_volcano(accession, res_data = res, fc_thresh = 1, p_thresh = 0.2)
+```
+
+The heatmap shows the abundance of each glycoform of the protein across samples. Significant glycoforms are marked, the glycan composition is drawn beside each row, and the strip above the columns shows the sample groups. Rows can be sorted by a statistic, the site or any monosaccharide count.
+
+```{r heatmap}
+plot_protein_heatmap(accession,
+                     expression_se = expressionSE(obj),
+                     res_data = res,
+                     fc_thresh = 1, p_thresh = 0.2,
+                     sort_by = "logFC", sort_desc = TRUE)
+```
+
+With many samples, the sample names can be hidden:
+
+```{r heatmap-names}
+plot_protein_heatmap(accession, expression_se = expressionSE(obj),
+                     res_data = res, show_sample_names = FALSE)
+```
+
+The lollipop plot and the structure view retrieve data from UniProt and AlphaFold, so they need an internet connection and are not run here.
+
+```{r network-plots, eval = FALSE}
+site_summary <- siteSummaries(obj, contrast = "Tumor vs NAT")
+sig_genes <- sigGenesList(obj, contrast = "Tumor vs NAT")
+
+prot_info <- get_uniprot_record(accession)
+plot_protein_sites_interactive(prot_info, site_summary, sig_genes)
+
+view_alphafold(accession, site_summary)
+```
+
+## Mapping protein IDs to UniProt
+
+The plots that fetch protein annotation need UniProt accessions in the `protein` column. If your data use another identifier type, `mapProteinIds()` converts it through the UniProt ID-mapping service. Ensembl protein IDs are the default. Other types are selected with `id_type`, using the names of the UniProt service (see `UniProt.ws::allFromKeys()`), and gene symbols also need the organism. It needs an internet connection, so it is not run here.
+
+```{r map, eval = FALSE}
+# Ensembl protein IDs (default)
+obj <- mapProteinIds(obj)
+
+# Other identifier types
+obj <- mapProteinIds(obj, id_type = "RefSeq_Protein")
+obj <- mapProteinIds(obj, id_type = "Gene_Name", taxon_id = 9606)
+```
+
+When one ID maps to several UniProt accessions, the reviewed entry is preferred. Features that cannot be mapped are removed from the tables and from the expression data. The original IDs are kept in a new column (`ensembl_protein_id` for Ensembl IDs, `original_id` otherwise). Run `mapProteinIds()` after `standardizeData()`, and do not run `standardizeData()` again on the same object afterwards. It renumbers the table rows, so they would no longer match the expression data.
+
 ## Launching the app
+
+`run_app()` builds a Shiny application from the object. The tabs and controls that are shown depend on the data: the comparison selector and the p-value and fold-change sliders need the differential expression tables, and the heatmap needs expression data.
 
 ```{r app, eval = FALSE}
 app <- run_app(obj, dataset_name = "CPTAC PDAC example")
 shiny::runApp(app)
 ```
+
+The application has these views for the selected comparison and protein:
+
+* **Lollipop plot**: site-level change along the protein sequence, with UniProt topology and annotation tracks.
+* **Volcano**: all glycoforms of the comparison, with the selected protein highlighted.
+* **AlphaFold viewer**: the predicted structure with the glycosites coloured by direction of change.
+* **Functional annotation**: the UniProt description of the protein.
+* **Heatmap**: glycoform abundance across samples, with sort buttons and a button that shows or hides the sample names.
+
+Extra columns for the volcano hover text can be passed with `volcano_metadata_cols`. The protein annotation and structure views need an internet connection.
 
 # Reproducibility
 
